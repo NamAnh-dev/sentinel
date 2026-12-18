@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Dữ liệu cuộc thi: luật cuộc thi KHÔNG cho chia sẻ lại
+data/
+# Model đã train (train lại được)
+models/
+# File tạm của công cụ kiểm tra chất lượng / độ phủ test
+.coverage
