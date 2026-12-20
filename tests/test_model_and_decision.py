@@ -129,3 +129,59 @@ def test_models_train_and_learn_the_fake_signal(fake_transactions):
 
     top = top_feature_contributions(lightgbm, X["test"], n=3)
     assert top.index[0] == "C13"  # đặc trưng duy nhất có tín hiệu phải đứng đầu
+
+
+# --- Giới hạn K lượt kiểm tra / ngày và mẫu số của "% tiền chặn được" -----------
+
+@pytest.mark.parametrize("n_transactions, k, expected_checked", [
+    (3, 5, 3),   # ít giao dịch hơn K: kiểm tra hết, không bịa thêm lượt
+    (5, 5, 5),   # bằng K
+    (8, 5, 5),   # nhiều hơn K: chỉ đúng K lượt
+])
+def test_never_checks_more_than_k(n_transactions, k, expected_checked):
+    day = pd.DataFrame({
+        "day": [1] * n_transactions,
+        "amount": np.arange(1, n_transactions + 1, dtype=float),
+        "probability": np.linspace(0.1, 0.9, n_transactions),
+        "is_fraud": [1, 0] * (n_transactions // 2) + [1] * (n_transactions % 2),
+    })
+    for strategy in STRATEGIES:
+        result = review_one_day(day, strategy, k=k, rng=np.random.default_rng(0))
+        assert result["checked"] == expected_checked
+
+
+def test_share_saved_is_divided_by_fraud_money_only():
+    # Giao dịch thường tiền rất lớn không được tính vào mẫu số: "% tiền gian lận chặn được"
+    # = tiền của các vụ gian lận bị kiểm tra trúng / tổng tiền của MỌI vụ gian lận trong các ngày đó.
+    days = pd.DataFrame({
+        "day": [1, 1, 1],
+        "amount": [100.0, 300.0, 1_000_000.0],
+        "probability": [0.9, 0.2, 0.1],
+        "is_fraud": [1, 1, 0],
+    })
+    summary = summarize(simulate(days, "probability", k=1))
+    assert summary["share_of_fraud_amount_saved"] == pytest.approx(100 / 400)
+
+
+def test_no_strategy_beats_oracle_on_any_day():
+    rng = np.random.default_rng(1)
+    days = pd.DataFrame({
+        "day": np.repeat([1, 2, 3], 20),
+        "amount": rng.uniform(1, 500, 60),
+        "probability": rng.uniform(0, 1, 60),
+        "is_fraud": (rng.uniform(0, 1, 60) < 0.2).astype(int),
+    })
+    oracle = simulate(days, "oracle", k=5)["amount_saved"].to_numpy()
+    for strategy in STRATEGIES:
+        saved = simulate(days, strategy, k=5)["amount_saved"].to_numpy()
+        assert (saved <= oracle + 1e-9).all()
+
+
+def test_platt_calibration_keeps_the_ranking():
+    # Platt là hàm đồng biến: xếp hạng theo xác suất trước và sau hiệu chỉnh phải giống hệt,
+    # nên cách chọn "xác suất cao nhất" không bị ảnh hưởng, chỉ "xác suất × tiền" thay đổi.
+    rng = np.random.default_rng(2)
+    raw = rng.uniform(0.001, 0.999, 500)
+    y = (rng.uniform(0, 1, 500) < raw * 0.5).astype(int)
+    calibrated = PlattCalibrator().fit(raw, y).predict(raw)
+    assert (np.argsort(raw) == np.argsort(calibrated)).all()

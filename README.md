@@ -4,10 +4,10 @@
 > Mỗi ngày có ~2.800 giao dịch và ~100 vụ gian lận, nhưng đội kiểm tra chỉ xem được 100 giao dịch.
 > Project so sánh các cách chọn, và đo số tiền gian lận chặn được thay vì chỉ đo độ chính xác.
 
-**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 25 tests.
+**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. The gap holds in all 4 test weeks and under a day-level bootstrap (+18.4 points, 95% interval +14.1 to +23.4). Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 35 tests.
 
 **Trạng thái:** bản đầu tiên đã chạy xong. Đã đo trên dữ liệu thật (IEEE-CIS),
-25 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
+35 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
 
 ## Kết quả chính (28 ngày cuối, model chưa từng thấy)
 
@@ -21,6 +21,17 @@ Mỗi ngày kiểm tra 100 giao dịch:
 | **Xác suất × tiền** (thiệt hại kỳ vọng) | 34,1 | 34,1% | **$9.700** | **63,4%** |
 | Biết trước đáp án (trần lý thuyết) | 88,5 | 88,5% | $15.139 | 98,9% |
 
+**Đọc bảng này thế nào:**
+- Mọi cách chọn đều kiểm tra đúng **100 giao dịch mỗi ngày** (ngày nào ít hơn 100 thì kiểm tra hết), trên cùng 28 ngày test.
+- **% tiền gian lận chặn được** = tổng tiền của các vụ gian lận bị kiểm tra trúng / tổng tiền của **mọi vụ gian lận**
+  trong 28 ngày đó (không tính tiền của giao dịch thường).
+- Giả định: kiểm tra trúng thì chặn được toàn bộ số tiền, bỏ sót thì mất toàn bộ, mọi lượt kiểm tra tốn công như nhau
+  (chưa tính chi phí làm phiền khách bị kiểm tra nhầm, xem "Giới hạn").
+
+**Có phải nhờ may mắn không?** ([`reports/robustness.md`](reports/robustness.md), `python -m src.robustness`)
+*Xác suất × tiền* thắng *xác suất* ở **cả 4 tuần** test (59–66% so với 41–48%). Bootstrap theo ngày (lấy mẫu lại
+28 ngày, 2.000 lần): chênh lệch +18,4 điểm %, khoảng 95% **[+14,1; +23,4]**, không lần nào thua.
+
 Điều mình thấy thú vị nhất: xếp theo *xác suất × tiền* bắt được ít vụ hơn (34 so với 51 vụ mỗi ngày),
 nhưng chặn được nhiều tiền hơn ($9.700 so với $6.880 mỗi ngày). Nó ưu tiên vụ "nghi ngờ vừa phải nhưng
 tiền lớn" thay vì vụ "gần chắc chắn nhưng chỉ vài đô". Chọn cách nào là quyết định kinh doanh: muốn
@@ -31,6 +42,14 @@ bảo vệ nhiều khách hàng nhất, hay giảm thiệt hại tiền nhiều 
 Chi tiết đầy đủ: [`reports/results.md`](reports/results.md).
 
 ## Cách hoạt động: model và cách chia dữ liệu
+
+```
+dữ liệu theo ngày → chia theo thời gian (train 126 / val 28 / test 28 ngày) → đặc trưng (học thống kê chỉ trên train)
+  → LightGBM (dừng sớm theo val) → hiệu chỉnh Platt (học trên val) → mỗi ngày xếp hạng, kiểm tra 100 giao dịch
+  → mô phỏng 28 ngày test → so 5 cách chọn
+```
+Ba bước có mục tiêu khác nhau: model **dự đoán xác suất**, hiệu chỉnh làm **xác suất đúng hơn** (không đổi thứ tự),
+bước xếp hạng **chọn giao dịch cần kiểm tra** theo mục tiêu kinh doanh.
 
 | Model | PR-AUC (val) | PR-AUC (test) | ROC-AUC (test) | Brier (test) |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,6 +74,7 @@ Tỉ lệ gian lận khoảng 3,5%, nên một model đoán bừa có PR-AUC kho
 cd sentinel
 pip install -r requirements.txt
 python -m src.train                        # khoảng 2–3 phút
+python -m src.robustness                   # kiểm tra độ vững (vài giây)
 python -m streamlit run app/streamlit_app.py
 ```
 
@@ -75,8 +95,9 @@ Giao diện có 2 tab:
 | `src/model.py` | Logistic Regression, LightGBM, hiệu chỉnh Platt, bảng calibration, SHAP, PSI |
 | `src/decision.py` | Mô phỏng "mỗi ngày kiểm tra K giao dịch" với 5 cách chọn |
 | `src/train.py` | Chạy toàn bộ, ghi `reports/results.md` và biểu đồ |
+| `src/robustness.py` | Kiểm tra độ vững: kết quả theo tuần, bootstrap theo ngày, ghi `reports/robustness.md` |
 | `app/streamlit_app.py` | Dashboard + trò chơi |
-| `tests/` | 25 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định, AppTest cho giao diện |
+| `tests/` | 35 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định (giới hạn K, mẫu số, không vượt "biết trước đáp án"), Platt giữ thứ tự, bootstrap, AppTest cho giao diện |
 
 ## Giới hạn
 
