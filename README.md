@@ -4,10 +4,10 @@
 > Mỗi ngày có ~2.800 giao dịch và ~100 vụ gian lận, nhưng đội kiểm tra chỉ xem được 100 giao dịch.
 > Project so sánh các cách chọn, và đo số tiền gian lận chặn được thay vì chỉ đo độ chính xác.
 
-**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. The gap holds in all 4 test weeks and under a day-level bootstrap (+18.4 points, 95% interval +14.1 to +23.4). Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 35 tests.
+**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. The gap holds in all 4 test weeks and under a day-level bootstrap (+18.4 points, 95% interval +14.1 to +23.4). Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 36 tests.
 
 **Trạng thái:** bản đầu tiên đã chạy xong. Đã đo trên dữ liệu thật (IEEE-CIS),
-35 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
+36 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
 
 ## Kết quả chính (28 ngày cuối, model chưa từng thấy)
 
@@ -61,6 +61,9 @@ Tỉ lệ gian lận khoảng 3,5%, nên một model đoán bừa có PR-AUC kho
 - **Chia theo thời gian:** 126 ngày đầu để train, 28 ngày tiếp theo để validation (dừng sớm, chọn model),
   28 ngày cuối để test.
 - Không dùng `class_weight="balanced"`, vì bước ra quyết định cần xác suất đúng để nhân với số tiền.
+- **Validation làm hai việc (dừng sớm và hiệu chỉnh), có làm đẹp kết quả không?** Đã thử tách theo thời gian, 14 ngày
+  đầu để dừng sớm, 14 ngày sau để hiệu chỉnh ([`reports/validation_split.md`](reports/validation_split.md)): tiền chặn
+  được 62,9% (dùng chung: 63,4%), xếp theo xác suất 43,5% (45,0%). Kết luận không đổi.
 - **Hiệu chỉnh xác suất (Platt scaling, học trên validation):** model gốc đánh giá thấp xác suất ở các nhóm giữa
   (đoán 2,8% khi thực tế 4,6%). Hiệu chỉnh chỉ giúp rất ít: tiền chặn được tăng từ 62,9% lên 63,4%,
   Brier từ 0,0228 xuống 0,0227. Mình vẫn ghi lại vì không phải bước "chuẩn" nào cũng tạo khác biệt lớn.
@@ -97,7 +100,7 @@ Giao diện có 2 tab:
 | `src/train.py` | Chạy toàn bộ, ghi `reports/results.md` và biểu đồ |
 | `src/robustness.py` | Kiểm tra độ vững: kết quả theo tuần, bootstrap theo ngày, ghi `reports/robustness.md` |
 | `app/streamlit_app.py` | Dashboard + trò chơi |
-| `tests/` | 35 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định (giới hạn K, mẫu số, không vượt "biết trước đáp án"), Platt giữ thứ tự, bootstrap, AppTest cho giao diện |
+| `tests/` | 36 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định (giới hạn K, mẫu số, không vượt "biết trước đáp án"), Platt giữ thứ tự, bootstrap, AppTest cho giao diện |
 
 ## Giới hạn
 
