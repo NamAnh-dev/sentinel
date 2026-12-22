@@ -1,5 +1,7 @@
 # Sentinel – mỗi ngày chỉ kiểm tra được 100 giao dịch, chọn cái nào?
 
+*[English version](README.en.md)*
+
 > Model chống gian lận không chỉ để "đoán đúng", mà để giúp ra quyết định khi nguồn lực có hạn.
 > Mỗi ngày có ~2.800 giao dịch và ~100 vụ gian lận, nhưng đội kiểm tra chỉ xem được 100 giao dịch.
 > Project so sánh các cách chọn, và đo số tiền gian lận chặn được thay vì chỉ đo độ chính xác.

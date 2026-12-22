@@ -15,3 +15,16 @@ jobs:
       - run: pip install -r requirements.txt ruff
       - run: ruff check .
       - run: pytest -q
+
+  # Chứng minh "chạy bằng một lệnh" là thật: build ảnh, bật API, gọi thử một giao dịch
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait
+      - run: >
+          curl --fail --silent -X POST http://localhost:8000/score
+          -H "content-type: application/json"
+          -d '{"transactions": [{"TransactionDT": 86400, "TransactionAmt": 50}]}'
+      - run: docker compose logs
+        if: failure()
