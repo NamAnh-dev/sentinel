@@ -15,6 +15,7 @@ Quy trình:
     test  (28 ngày cuối) -> chỉ dùng để báo cáo
 """
 
+import sys
 from pathlib import Path
 
 import joblib
@@ -37,6 +38,7 @@ from src.model import (  # noqa: E402
     population_stability_index,
     top_feature_contributions,
 )
+from src.monitor import build_reference  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_PATH = ROOT / "reports" / "results.md"
@@ -49,6 +51,7 @@ K_VALUES = [25, 50, 100, 200, 400]
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")   # in được tiếng Việt trên Windows, kể cả khi ghi ra file
     df = load_transactions()
     parts = {name: df[df["split"] == name] for name in ["train", "val", "test"]}
     for name, part in parts.items():
@@ -130,8 +133,8 @@ def main():
                  calibration, calibration_summary, contributions, drift)
 
     MODEL_PATH.parent.mkdir(exist_ok=True)
-    joblib.dump({"model": best_model, "features": builder, "calibrator": calibrator, "name": best_name},
-                MODEL_PATH)
+    joblib.dump({"model": best_model, "features": builder, "calibrator": calibrator, "name": best_name,
+                 "reference": build_reference(X["train"])}, MODEL_PATH)
     SCORED_PATH.parent.mkdir(parents=True, exist_ok=True)
     test.to_parquet(SCORED_PATH, index=False)
     print(f"Đã lưu model vào {MODEL_PATH} và dữ liệu test đã chấm điểm vào {SCORED_PATH}")

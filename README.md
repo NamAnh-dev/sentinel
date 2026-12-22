@@ -1,13 +1,15 @@
 # Sentinel – mỗi ngày chỉ kiểm tra được 100 giao dịch, chọn cái nào?
 
+*[English version](README.en.md)*
+
 > Model chống gian lận không chỉ để "đoán đúng", mà để giúp ra quyết định khi nguồn lực có hạn.
 > Mỗi ngày có ~2.800 giao dịch và ~100 vụ gian lận, nhưng đội kiểm tra chỉ xem được 100 giao dịch.
 > Project so sánh các cách chọn, và đo số tiền gian lận chặn được thay vì chỉ đo độ chính xác.
 
-**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. The gap holds in all 4 test weeks and under a day-level bootstrap (+18.4 points, 95% interval +14.1 to +23.4). Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 35 tests.
+**In English:** A fraud team can only review 100 transactions per day: which ones? On IEEE-CIS data with a time-based split, LightGBM (test PR-AUC 0.53) ranks transactions. Ranking by probability x amount blocks 63.4% of fraud dollars on unseen days, versus 45.0% when ranking by probability alone and 3.7% at random. The gap holds in all 4 test weeks and under a day-level bootstrap (+18.4 points, 95% interval +14.1 to +23.4). Also: a scoring API in Docker (p50 29 ms per call), drift monitoring that catches two injected incidents, and an A/B test design whose A/A check rejects a naive card-level split. Includes a Streamlit dashboard and a game where you pick transactions against the model. Python, 52 tests.
 
 **Trạng thái:** bản đầu tiên đã chạy xong. Đã đo trên dữ liệu thật (IEEE-CIS),
-35 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
+52 test, `ruff` không báo lỗi. Có giao diện Streamlit với dashboard và trò chơi "Làm trưởng phòng".
 
 ## Kết quả chính (28 ngày cuối, model chưa từng thấy)
 
@@ -61,12 +63,48 @@ Tỉ lệ gian lận khoảng 3,5%, nên một model đoán bừa có PR-AUC kho
 - **Chia theo thời gian:** 126 ngày đầu để train, 28 ngày tiếp theo để validation (dừng sớm, chọn model),
   28 ngày cuối để test.
 - Không dùng `class_weight="balanced"`, vì bước ra quyết định cần xác suất đúng để nhân với số tiền.
+- **Validation làm hai việc (dừng sớm và hiệu chỉnh), có làm đẹp kết quả không?** Đã thử tách theo thời gian, 14 ngày
+  đầu để dừng sớm, 14 ngày sau để hiệu chỉnh ([`reports/validation_split.md`](reports/validation_split.md)): tiền chặn
+  được 62,9% (dùng chung: 63,4%), xếp theo xác suất 43,5% (45,0%). Kết luận không đổi.
 - **Hiệu chỉnh xác suất (Platt scaling, học trên validation):** model gốc đánh giá thấp xác suất ở các nhóm giữa
   (đoán 2,8% khi thực tế 4,6%). Hiệu chỉnh chỉ giúp rất ít: tiền chặn được tăng từ 62,9% lên 63,4%,
   Brier từ 0,0228 xuống 0,0227. Mình vẫn ghi lại vì không phải bước "chuẩn" nào cũng tạo khác biệt lớn.
 - Đặc trưng quan trọng nhất (trung bình |SHAP|, LightGBM tự tính): C13, C5, số tiền, tên miền email,
   số lần thẻ xuất hiện, C14, C1, phần lẻ của số tiền.
 - **Drift (PSI giữa train và test):** mọi đặc trưng được kiểm tra đều < 0,06, tức ổn định trong 6 tháng dữ liệu.
+
+## Đưa vào chạy thật: API, theo dõi, A/B test
+
+**Chạy API bằng một lệnh** (ảnh Docker có sẵn model demo train trên giao dịch giả; có model thật thì tự dùng):
+
+```powershell
+docker compose up --build        # rồi mở http://localhost:8000/docs
+```
+
+| Đường dẫn | Làm gì |
+| --- | --- |
+| `POST /score` | Xác suất gian lận và thiệt hại kỳ vọng cho tối đa 1.000 giao dịch |
+| `POST /review` | Chọn k giao dịch nên kiểm tra |
+| `GET /drift` | Các giao dịch gần đây có còn giống lúc train không |
+| `GET /health` | Đang dùng model nào, phiên bản nào (mã băm của file model) |
+
+**Tối ưu độ trễ** ([`reports/api_latency.md`](reports/api_latency.md)). Bản đầu mất 58 ms cho một giao dịch, 663 ms khi 8 người
+gọi cùng lúc. Đoán đầu tiên (LightGBM giành nhau nhân CPU, ép về 1 luồng) **sai**: đo lại gần như không đổi. Đo từng
+bước mới thấy model chỉ mất 8 ms, còn bước tạo đặc trưng mất 48 ms vì thêm từng cột vào DataFrame. Viết lại bước đó
+(kết quả giống hệt trên 156.364 giao dịch thật): **29 ms và 238 ms**.
+
+**Theo dõi drift** ([`reports/monitoring.md`](reports/monitoring.md)). 4 tuần test không có báo động nhầm; hai sự cố giả lập (gửi số
+tiền bằng xu thay vì đô, cột C13 bị trống) đều bị bắt. PSI bỏ qua giá trị thiếu nên phải đo riêng tỉ lệ thiếu.
+
+**Thiết kế A/B test** ([`reports/ab_test.md`](reports/ab_test.md)). Muốn chứng minh "xác suất × tiền" tốt hơn ngoài đời thì chạy bao lâu?
+
+| Cách chia | Báo khác biệt giả (A/A test, 28 ngày; phải ~5%) | Số ngày cần (công suất 80%) |
+| --- | ---: | ---: |
+| Mỗi ngày một cách chọn cho cả đội | 4% | 42 |
+| Chia thẻ một lần, giữ cố định | **34%** | không dùng được |
+| Chia thẻ, bốc thăm lại mỗi ngày | 5% | **32** |
+
+Chia thẻ cố định nghe hợp lý nhưng sai: nhóm lỡ nhận thẻ gian lận tiền lớn sẽ hơn ở mọi ngày, nên t-test tự tin quá mức.
 
 ## Chạy thử
 
@@ -75,6 +113,9 @@ cd sentinel
 pip install -r requirements.txt
 python -m src.train                        # khoảng 2–3 phút
 python -m src.robustness                   # kiểm tra độ vững (vài giây)
+python -m src.monitor                      # theo dõi drift theo tuần
+python -m src.ab_test                      # thiết kế A/B test (~20 giây)
+python -m src.benchmark_api                # đo độ trễ (cần API đang chạy)
 python -m streamlit run app/streamlit_app.py
 ```
 
@@ -96,8 +137,13 @@ Giao diện có 2 tab:
 | `src/decision.py` | Mô phỏng "mỗi ngày kiểm tra K giao dịch" với 5 cách chọn |
 | `src/train.py` | Chạy toàn bộ, ghi `reports/results.md` và biểu đồ |
 | `src/robustness.py` | Kiểm tra độ vững: kết quả theo tuần, bootstrap theo ngày, ghi `reports/robustness.md` |
+| `src/check_validation.py` | Kiểm tra việc dùng chung validation cho hai việc |
+| `src/scoring.py`, `app/api.py` | Chấm điểm giao dịch mới, API FastAPI |
+| `src/monitor.py` | Drift: PSI và tỉ lệ thiếu của từng đặc trưng |
+| `src/ab_test.py` | Công suất và A/A test cho 3 cách chia nhóm |
+| `src/synthetic.py`, `src/demo_model.py` | Giao dịch giả và model demo cho test / Docker |
 | `app/streamlit_app.py` | Dashboard + trò chơi |
-| `tests/` | 35 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định (giới hạn K, mẫu số, không vượt "biết trước đáp án"), Platt giữ thứ tự, bootstrap, AppTest cho giao diện |
+| `tests/` | 52 test: dữ liệu giả cho logic, ví dụ tính tay cho phần ra quyết định (giới hạn K, mẫu số, không vượt "biết trước đáp án"), Platt giữ thứ tự, bootstrap, AppTest cho giao diện |
 
 ## Giới hạn
 
@@ -106,6 +152,8 @@ Giao diện có 2 tab:
   kiểm tra tốn công như nhau. Ngoài đời còn chi phí làm phiền khách hàng thật bị kiểm tra nhầm.
 - Nhãn `isFraud` theo định nghĩa của cuộc thi (dựa trên chargeback), có thể trễ hoặc sót.
 - Chưa dùng 339 cột V và các đặc trưng "nhận diện khách hàng" mà đội thắng cuộc thi dùng; PR-AUC có thể cao hơn nhiều.
+- API chưa có đăng nhập, và phần drift chỉ nhớ các giao dịch gần nhất trong bộ nhớ của một tiến trình (khởi động lại là mất).
+- Số ngày A/B test tính từ 28 ngày dữ liệu cũ: ngoài đời dao động có thể khác.
 - "Giờ" trong ngày chỉ đúng tương đối, vì mốc thời gian của dữ liệu không được công bố.
 - Ở chế độ chơi, tỉ lệ gian lận được tăng lên 20% (4/20) cho dễ chơi; ngoài đời chỉ ~3,5%.
 

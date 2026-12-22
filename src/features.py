@@ -37,28 +37,33 @@ class FeatureBuilder:
         return self
 
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        X = pd.DataFrame(index=df.index)
-        for col in NUMERIC_COLUMNS:
-            if col != "card1":
-                X[col] = df[col].astype("float32")
+        """Tạo mọi cột trong một dict rồi mới ghép thành bảng MỘT lần.
 
-        amount = df["TransactionAmt"]
-        X["amount_log"] = np.log1p(amount).astype("float32")
+        Bản trước thêm từng cột vào DataFrame (X[col] = ...): đúng nhưng chậm, chấm MỘT giao dịch qua API mất
+        48 ms chỉ cho bước này, trong khi model chỉ cần 8 ms.
+        """
+        columns = {col: df[col].to_numpy(dtype="float32") for col in NUMERIC_COLUMNS if col != "card1"}
+
+        amount = df["TransactionAmt"].to_numpy()
+        columns["amount_log"] = np.log1p(amount).astype("float32")
         # Phần lẻ của số tiền: giao dịch đổi từ ngoại tệ hay có số lẻ "xấu" như 49.87
-        X["amount_cents"] = (amount % 1).round(3).astype("float32")
-        X["hour"] = df["hour"].astype("float32")
+        columns["amount_cents"] = (amount % 1).round(3).astype("float32")
+        columns["hour"] = df["hour"].to_numpy(dtype="float32")
         # Email người mua và người nhận cùng tên miền? (-1 = thiếu thông tin)
-        both_known = df["P_emaildomain"].notna() & df["R_emaildomain"].notna()
-        same = (df["P_emaildomain"] == df["R_emaildomain"]).astype("float32")
-        X["email_match"] = np.where(both_known, same, -1).astype("float32")
-        X["has_device_info"] = df["DeviceType"].notna().astype("float32")
+        buyer = df["P_emaildomain"].to_numpy(dtype=object)
+        receiver = df["R_emaildomain"].to_numpy(dtype=object)
+        both_known = pd.notna(buyer) & pd.notna(receiver)
+        same = np.zeros(len(df), dtype=bool)
+        same[both_known] = buyer[both_known] == receiver[both_known]
+        columns["email_match"] = np.where(both_known, same, -1).astype("float32")
+        columns["has_device_info"] = df["DeviceType"].notna().to_numpy(dtype="float32")
         # Mã thẻ chưa từng thấy trong train -> 0 lần
-        X["card1_count"] = df["card1"].map(self.card1_counts).fillna(0).astype("float32")
+        card_counts = self.card1_counts.reindex(df["card1"], fill_value=0)
+        columns["card1_count"] = card_counts.to_numpy(dtype="float32")
 
         for col in MODEL_CATEGORICAL:
-            # Giá trị không có trong train -> đổi thành thiếu (NaN), rồi mới tạo category
-            values = df[col].astype("string")
-            values = values.where(values.isin(self.categories[col]))
-            X[col] = pd.Categorical(values, categories=self.categories[col])
+            # Mã số của từng giá trị trong danh sách học từ train; giá trị lạ hoặc thiếu -> -1, tức là NaN
+            categories = pd.Index(self.categories[col])
+            columns[col] = pd.Categorical.from_codes(categories.get_indexer(df[col]), categories=categories)
 
-        return X[MODEL_FEATURES]
+        return pd.DataFrame(columns, index=df.index)[MODEL_FEATURES]

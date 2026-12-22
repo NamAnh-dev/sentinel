@@ -1,0 +1,9 @@
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"     # chỉ mở trên máy này: API chưa có đăng nhập
+    volumes:
+      - ./models:/real-models:ro  # model thật, chỉ đọc; thư mục trống thì dùng model demo trong ảnh
+    environment:
+      MODEL_DIRS: /real-models:/srv/models

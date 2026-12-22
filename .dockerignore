@@ -1,0 +1,7 @@
+data/
+models/
+reports/
+tests/
+study_vi/
+.git/
+**/__pycache__/
