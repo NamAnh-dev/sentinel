@@ -69,7 +69,11 @@ Với mỗi file, tự trả lời 4 câu: *nhận gì? trả gì? vì sao cần
 | 6 | `src/robustness.py` | file test đã chấm điểm → `reports/robustness.md` | Hai kiểm tra "có phải may mắn không": bảng theo từng tuần, và **bootstrap theo ngày** (không theo giao dịch, vì giao dịch cùng ngày dùng chung 100 lượt) | `test_share_saved_matches_hand_calculation`, `test_bootstrap_detects_no_difference_for_same_strategy` |
 | 7 | `app/streamlit_app.py` | file test đã chấm điểm → giao diện | Tab "Kết quả" (kéo thanh K) và tab "Làm trưởng phòng" (bạn tự chọn giao dịch, so với model) | `tests/test_streamlit_app.py` |
 
-Mẹo đọc: mở `tests/conftest.py` trước — nó tạo **dữ liệu giả nhỏ** để test chạy trong vài giây mà không cần
+| 8 | `src/scoring.py` + `app/api.py` | JSON giao dịch → điểm | Model, đặc trưng, hiệu chỉnh lưu **chung một file**. Gõ sai tên trường thì báo lỗi, không âm thầm coi là thiếu | `test_api_gives_the_same_scores_as_the_offline_pipeline` |
+| 9 | `src/monitor.py` | đặc trưng lúc train / bây giờ → mức báo động | Nhãn về trễ nên phải theo dõi **đầu vào**. PSI không thấy cột bị trống | `test_drift_catches_wrong_unit_and_empty_column` |
+| 10 | `src/ab_test.py` | kết quả từng ngày → số ngày cần chạy | Đơn vị bốc thăm, interference, A/A test | `test_a_a_test_exposes_a_fixed_card_split` |
+
+Mẹo đọc: mở `src/synthetic.py` trước — nó tạo **dữ liệu giả nhỏ** để test chạy trong vài giây mà không cần
 file Kaggle 600 MB. Hiểu dữ liệu giả là hiểu code mong đợi gì.
 
 ## 5. Đọc số liệu: từng bảng trong `reports/` nói gì?
@@ -129,7 +133,7 @@ nhiều so với train.
 cd D:\Kaggle\Project\sentinel
 python -m venv venv; .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m pytest -q                      # 35 test, không cần dữ liệu thật, vài giây
+python -m pytest -q                      # 52 test, không cần dữ liệu thật, vài giây
 python -m src.train                      # cần data/raw (xem README), khoảng 2–3 phút
 python -m src.robustness                 # vài giây
 python -m streamlit run app/streamlit_app.py
@@ -144,7 +148,7 @@ Chạy lại `src.train` mà số trong `reports/results.md` khác file này →
 1. Tính tay precision và recall của "xác suất" ở K = 100 từ bảng 2 (34 / 51 / 88 vụ…) rồi so với cột trong report.
 2. Tự viết `time_split(df, cutoff_day)` trả về hai bảng train / test, **không nhìn** `src/data.py`. Viết 1 test:
    không ngày nào nằm ở cả hai phần.
-3. Mở `tests/conftest.py`, giải thích dữ liệu giả được tạo thế nào và vì sao model "học được tín hiệu giả".
+3. Mở `src/synthetic.py`, giải thích dữ liệu giả được tạo thế nào và vì sao model "học được tín hiệu giả".
 4. **Phá có chủ đích:** trong `src/train.py`, đổi `FeatureBuilder().fit(parts["train"])` thành
    `FeatureBuilder().fit(df)` (học đặc trưng trên **toàn bộ** dữ liệu, kể cả test). Chạy lại `python -m src.train`
    và so PR-AUC test, % tiền chặn được với bản gốc. Rồi chạy `pytest`: vì sao **không** test nào đỏ?
@@ -179,6 +183,11 @@ Chạy lại `src.train` mà số trong `reports/results.md` khác file này →
   mất một ít độ chính xác.
 - **Đưa lên production em sẽ theo dõi gì?** PSI của đặc trưng chính, calibration theo tuần, % tiền chặn được
   thực tế, và tỉ lệ gian lận để biết khi nào train lại.
+- **Vì sao không chia A/B theo từng giao dịch?** Hai nhóm dùng chung 100 lượt kiểm tra, nhóm này lấy nhiều thì nhóm kia
+  còn ít. Em chia theo thẻ và bốc thăm lại mỗi ngày, cần khoảng 32 ngày.
+- **A/A test là gì, em dùng làm gì?** Cho hai nhóm dùng y hệt cách chọn; phải báo "khác biệt" khoảng 5% số lần. Cách chia thẻ
+  cố định báo tới 34%, nên em loại nó dù nghe hợp lý.
+- **API chậm thì em làm gì?** Đo từng bước trước khi sửa. Em từng đoán sai là do LightGBM; đo ra là do bước tạo đặc trưng.
 - **Model dùng được cho ngân hàng Việt Nam không?** Chưa: dữ liệu là thương mại điện tử Mỹ. Cách làm thì dùng lại được.
 
 ## 10. Giới hạn (nói thẳng trong phỏng vấn sẽ được đánh giá cao)
@@ -197,7 +206,7 @@ Chạy lại `src.train` mà số trong `reports/results.md` khác file này →
 >   100-reviews-per-day queue over 28 unseen days.
 > - Ranking by expected loss (probability × amount) saved 63% of fraud dollars vs 45% by probability and 38% by
 >   amount alone; the gap held in all 4 test weeks and under a day-level bootstrap (95% CI +14 to +23 points).
-> - Added Platt calibration (fit on validation), SHAP and PSI drift checks; 35 tests incl. capacity and leakage guards.
+> - Added Platt calibration (fit on validation), SHAP and PSI drift checks; 52 tests incl. capacity and leakage guards.
 
 ## 12. Tự kiểm tra trước khi sang EV Charge
 

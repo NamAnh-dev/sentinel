@@ -80,3 +80,16 @@ def test_unseen_category_becomes_missing():
     X = FeatureBuilder().fit(train).transform(test)
     assert X["ProductCD"].iloc[0] == "W"
     assert pd.isna(X["ProductCD"].iloc[1])
+
+
+def test_unknown_and_missing_values_after_fit(fake_transactions):
+    """Giá trị chưa từng thấy lúc train: thẻ lạ -> 0 lần, chữ lạ -> thiếu (NaN), không báo lỗi."""
+    train = fake_transactions[fake_transactions["split"] == "train"]
+    builder = FeatureBuilder().fit(train)
+    odd = train.head(3).assign(card1=999_999, ProductCD=["a", "chưa từng thấy", None],
+                               P_emaildomain=["gmail.com", "gmail.com", None],
+                               R_emaildomain=["gmail.com", "yahoo.com", "gmail.com"])
+    X = builder.transform(odd)
+    assert (X["card1_count"] == 0).all()
+    assert X["ProductCD"].isna().tolist() == [False, True, True]
+    assert X["email_match"].tolist() == [1, 0, -1]
